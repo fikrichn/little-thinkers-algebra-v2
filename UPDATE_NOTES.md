@@ -37,3 +37,25 @@ Yang ditambah:
 - Perbaikan di v2 ini: base di vite.config.ts diubah jadi '/little-thinkers-algebra-v2/' (Figma tetap diutamakan kalau FIGMA_PUBLIC_URL diset), dan workflow .github/workflows/deploy.yml sudah dimasukkan ke project.
 - Cara deploy yang benar: Settings > Pages > Source: GitHub Actions, lalu push. Jangan pakai "Deploy from a branch" dengan branch main / root.
 - URL live: https://fikrichn.github.io/little-thinkers-algebra-v2/
+
+## Shared Marker Online — Firebase (2026-11-28, v2-shared)
+- Sebelumnya marker cuma lokal (hilang saat refresh, tidak terlihat orang lain).
+- Sekarang: src/firebase.ts + MarkerLayer sync ke Firebase Realtime Database
+  path drawings/little-thinkers-algebra-v2/strokes. Tiap goresan di-push
+  dengan createdAt, semua pengunjung yang membuka web memuat list yang
+  sama via onValue, live. Undo menghapus goresan terakhir di DB, Hapus
+  Semua menghapus node itu untuk SEMUA orang (ada konfirmasi khusus).
+- Kalau config masih PLACEHOLDER, otomatis fallback ke localStorage
+  (mode Lokal, status kuning). Tidak crash.
+- Status terlihat di bawah hint Marker: hijau Online / kuning Lokal / merah Offline.
+- Yang HARUS dilakukan user sekali saja (lihat src/firebase.ts):
+  1) console.firebase.google.com > Add project
+  2) Realtime Database > Create > Test mode, asia-southeast1
+  3) Settings > Web app > copy firebaseConfig > paste ke FIREBASE_CONFIG
+  4) Realtime Database > Rules > paste isi firebase-rules.json, Publish
+  5) git add . && git commit -m "shared marker firebase" && git push
+  GitHub Actions akan build ulang, situs live tetap
+  https://fikrichn.github.io/little-thinkers-algebra-v2/
+- Peringatan: rules demo ini terbuka (.read/.write true) — siapa saja bisa
+  menggambar dan menghapus. Jangan pakai untuk data sensitif.
+- Dependensi baru: firebase ^13.4.0 (sudah ada di package.json).

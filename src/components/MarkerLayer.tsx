@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onValue, push, ref, remove, set } from "firebase/database";
+import { SHARED_DRAWING_PATH, firebaseEnabled, getSharedDb } from "../firebase";
 
 type Tool = "pen" | "highlighter" | "eraser";
 type Point = { x: number; y: number };
@@ -19,6 +21,9 @@ const COLORS = [
   { name: "Ungu", value: "#8b5cf6" },
   { name: "Hitam", value: "#1e293b" },
 ];
+
+const LOCAL_KEY = "little-thinkers-marker-v2";
+type SyncStatus = "local" | "online" | "offline";
 
 const SIZES = [
   { label: "Tipis", value: 3 },
@@ -45,6 +50,9 @@ export default function MarkerLayer({
   const [tool, setTool] = useState<Tool>("pen");
   const [strokeCount, setStrokeCount] = useState(0);
   const [showDrawings, setShowDrawings] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(firebaseEnabled ? "offline" : "local");
+  const strokeKeysRef = useRef<string[]>([]);
+  const applyingRemoteRef = useRef(false);
 
   const t =
     lang === "id"
@@ -62,6 +70,10 @@ export default function MarkerLayer({
           colorLabel: "Warna",
           sizeLabel: "Ukuran",
           empty: "Belum ada coretan",
+          statusOnline: "Online — coretan ini dilihat semua orang",
+          statusLocal: "Lokal — belum dishare. Isi Firebase config di src/firebase.ts",
+          statusOffline: "Offline — mencoba tersambung ke Firebase…",
+          clearSharedWarn: "Hapus semua coretan? Ini akan terhapus untuk SEMUA orang yang sedang membuka web ini.",
         }
       : {
           hint: "Marker mode ON — draw anywhere! Circle the box, scribble the apples, go wild!",
@@ -77,6 +89,10 @@ export default function MarkerLayer({
           colorLabel: "Color",
           sizeLabel: "Size",
           empty: "No drawings yet",
+          statusOnline: "Online — everyone can see these drawings",
+          statusLocal: "Local only — not shared yet. Fill in Firebase config in src/firebase.ts",
+          statusOffline: "Offline — trying to connect to Firebase…",
+          clearSharedWarn: "Clear all drawings? This will clear them for EVERYONE viewing this site.",
         };
 
   const redraw = useCallback(() => {
@@ -159,6 +175,58 @@ export default function MarkerLayer({
     redraw();
   }, [redraw]);
 
+  const saveLocal = useCallback(() => {
+    try {
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(strokesRef.current));
+    } catch { /* storage penuh / private mode — abaikan */ }
+  }, []);
+
+  // Shared online: dengarkan Firebase; kalau tidak ada config, pakai localStorage
+  useEffect(() => {
+    const db = getSharedDb();
+    if (!db) {
+      try {
+        const raw = localStorage.getItem(LOCAL_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Stroke[];
+          if (Array.isArray(parsed)) {
+            strokesRef.current = parsed;
+            strokeKeysRef.current = parsed.map(() => "");
+            setStrokeCount(parsed.length);
+          }
+        }
+      } catch { /* abaikan */ }
+      setSyncStatus("local");
+      return;
+    }
+    const strokesRefDb = ref(db, SHARED_DRAWING_PATH);
+    const unsub = onValue(
+      strokesRefDb,
+      (snap) => {
+        const val = snap.val() as Record<string, Stroke & { createdAt?: number }> | null;
+        applyingRemoteRef.current = true;
+        if (!val) {
+          strokesRef.current = [];
+          strokeKeysRef.current = [];
+        } else {
+          const entries = Object.entries(val).sort(
+            (a, b) => (a[1].createdAt ?? 0) - (b[1].createdAt ?? 0)
+          );
+          strokeKeysRef.current = entries.map(([k]) => k);
+          strokesRef.current = entries.map(([, v]) => ({
+            color: v.color, size: v.size, tool: v.tool, points: v.points ?? [],
+          }));
+        }
+        setStrokeCount(strokesRef.current.length);
+        setSyncStatus("online");
+        applyingRemoteRef.current = false;
+        redraw();
+      },
+      () => setSyncStatus("offline")
+    );
+    return () => unsub();
+  }, [redraw]);
+
   // Keep canvas sized to the full page, even after scroll / resize
   useEffect(() => {
     resize();
@@ -211,24 +279,63 @@ export default function MarkerLayer({
     if (!drawingRef.current) return;
     drawingRef.current = false;
     if (currentRef.current && currentRef.current.points.length > 0) {
-      strokesRef.current.push(currentRef.current);
-      setStrokeCount(strokesRef.current.length);
+      const stroke = currentRef.current;
+      const db = getSharedDb();
+      if (db) {
+        // Shared: kirim ke Firebase, onValue akan mengirimkannya balik
+        // ke semua orang (termasuk kita) — jadi jangan push lokal 2x.
+        // Tambah optimistis dulu supaya tidak terasa delay, onValue
+        // nanti mengganti seluruh list dengan versi server (key sama).
+        try {
+          const newRef = push(ref(db, SHARED_DRAWING_PATH));
+          const key = newRef.key ?? "";
+          strokesRef.current.push(stroke);
+          strokeKeysRef.current.push(key);
+          setStrokeCount(strokesRef.current.length);
+          void set(newRef, { ...stroke, createdAt: Date.now() });
+        } catch {
+          strokesRef.current.push(stroke);
+          strokeKeysRef.current.push("");
+          setStrokeCount(strokesRef.current.length);
+        }
+      } else {
+        strokesRef.current.push(stroke);
+        strokeKeysRef.current.push("");
+        setStrokeCount(strokesRef.current.length);
+        saveLocal();
+      }
     }
     currentRef.current = null;
     redraw();
   };
 
   const undo = () => {
+    const db = getSharedDb();
+    const lastKey = strokeKeysRef.current[strokeKeysRef.current.length - 1];
+    if (db && lastKey) {
+      void remove(ref(db, `${SHARED_DRAWING_PATH}/${lastKey}`));
+      return; // onValue akan update list untuk semua orang
+    }
     strokesRef.current.pop();
+    strokeKeysRef.current.pop();
     setStrokeCount(strokesRef.current.length);
+    if (!db) saveLocal();
     redraw();
   };
 
   const clearAll = () => {
     if (strokesRef.current.length === 0) return;
-    if (!window.confirm(lang === "id" ? "Hapus semua coretan?" : "Clear all drawings?")) return;
+    const msg = getSharedDb() ? t.clearSharedWarn : lang === "id" ? "Hapus semua coretan?" : "Clear all drawings?";
+    if (!window.confirm(msg)) return;
+    const db = getSharedDb();
+    if (db) {
+      void remove(ref(db, SHARED_DRAWING_PATH));
+      return; // onValue akan mengosongkan untuk semua orang
+    }
     strokesRef.current = [];
+    strokeKeysRef.current = [];
     setStrokeCount(0);
+    saveLocal();
     redraw();
   };
 
@@ -274,6 +381,13 @@ export default function MarkerLayer({
           <div className="marker-hint">
             <span aria-hidden>🖍️</span>
             <span>{t.hint}</span>
+          </div>
+          <div className={`marker-sync ${syncStatus}`}>
+            {syncStatus === "online"
+              ? `🟢 ${t.statusOnline} • ${strokeCount} coretan`
+              : syncStatus === "offline"
+                ? `🔴 ${t.statusOffline}`
+                : `⚪ ${t.statusLocal} • ${strokeCount} coretan`}
           </div>
 
           <div className="marker-toolbar" role="toolbar" aria-label="Marker tools">

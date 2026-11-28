@@ -527,3 +527,25 @@
   .marker-hint { top: 68px; font-size: 0.78rem; }
   .marker-fab { width: 54px; height: 54px; right: 14px; bottom: 14px; }
 }
+
+/* ===== Shared marker status ===== */
+.marker-sync {
+  position: fixed;
+  top: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 61;
+  max-width: calc(100vw - 32px);
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.16);
+}
+.marker-sync.online { background: #dcfce7; color: #166534; }
+.marker-sync.local { background: #fef3c7; color: #92400e; }
+.marker-sync.offline { background: #fee2e2; color: #991b1b; }
+@media (max-width: 640px) {
+  .marker-sync { top: 108px; font-size: 0.72rem; }
+}
