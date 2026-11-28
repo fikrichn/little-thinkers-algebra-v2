@@ -34,13 +34,13 @@ import { getDatabase, type Database } from "firebase/database";
 //   appId: "1:1234567890:web:abcdef...",
 // }
 export const FIREBASE_CONFIG = {
-  apiKey: "PASTE_API_KEY_DISINI",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  databaseURL: "https://PASTE_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID",
+  apiKey: "AIzaSyCBE9ag5K8shCM_OGR4uw1fy0TE8gTBfmw",
+  authDomain: "little-thinkers-marker.firebaseapp.com",
+  databaseURL: "https://little-thinkers-marker-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "little-thinkers-marker",
+  storageBucket: "little-thinkers-marker.firebasestorage.app",
+  messagingSenderId: "341195696342",
+  appId: "1:341195696342:web:d46e4b143ea0fe6d964177",
 } as const;
 
 export const SHARED_DRAWING_PATH = "drawings/little-thinkers-algebra-v2/strokes";
